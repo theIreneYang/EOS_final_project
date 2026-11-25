@@ -56,3 +56,6 @@ POST /api/client-state, Content-Type: application/json:
 
 ## 驗證範圍
 本次以本機替代辨識器驗證辨識完成時間、GIF 和投放頁路徑。Python 與網頁 JavaScript 語法檢查通過。以 Edge 無頭瀏覽器驗證字幕歷史、User A / B 隔離、失敗保留字幕、暫停捲動及回到最新、深淺色與排列偏好保存、12 / 72 字級端點、GIF 載入、小螢幕無水平溢出及工作階段重設，並檢視深色／淺色／手機截圖。實際 Pi / Vosk 與麥克風仍需硬體實測。
+
+## 自動麥克風輸入
+持續收音、VAD 分段、安裝方式與測試範圍，請見 [自動收音操作說明](VAD_SETUP_zh.md)。

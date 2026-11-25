@@ -3,3 +3,17 @@
 .venv/
 venv/
 .env
+
+
+# Local runtime and deployment files
+.venv/
+__pycache__/
+*.pyc
+models/
+recordings/
+logs/
+offline_bundle/
+vad_offline/
+_pi_sync_*/
+mic_test_*.wav
+mic_device_check.wav
