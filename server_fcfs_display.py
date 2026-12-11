@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import queue
+import re
 import socket
 import threading
 import time
@@ -77,8 +78,14 @@ class FCFSServer(ThreadingHTTPServer):
         self.display_latest = {}
         self.display_subtitles = {}
         self.display_results = deque(maxlen=30)
+        self.display_names = {"A": "User A", "B": "User B"}
+        self.display_avatars = {"A": "cat", "B": "dog"}
+        self.display_colors = {"A": "sage", "B": "lavender"}
+        self.display_reactions = []
+        self.display_messages = {}
         self.display_html = Path(__file__).resolve().with_name("subtitles.html").read_bytes()
         self.display_wave = Path(__file__).resolve().with_name("audiowave.gif").read_bytes()
+        self.display_mascot = Path(__file__).resolve().with_name("huh-mascot.png").read_bytes()
         self.csv_path = Path(csv_path)
         self.csv_path.parent.mkdir(parents=True, exist_ok=True)
         self.csv_file = self.csv_path.open("a", newline="", encoding="utf-8")
@@ -126,6 +133,8 @@ class FCFSServer(ThreadingHTTPServer):
                 self.display_latest[job.client_id] = dict(result)
                 if result.get("ok"):
                     self.display_subtitles[job.client_id] = dict(result)
+                    # Retain only ownership metadata so older visible subtitles remain reactable.
+                    self.display_messages[job.request_id] = job.client_id
             self.display_version += 1
 
     def display_snapshot(self):
@@ -138,6 +147,10 @@ class FCFSServer(ThreadingHTTPServer):
                     "results": list(self.display_results),
                     "latest": dict(self.display_latest),
                     "subtitles": dict(self.display_subtitles),
+                    "names": dict(self.display_names),
+                    "avatars": dict(self.display_avatars),
+                    "colors": dict(self.display_colors),
+                    "reactions": list(self.display_reactions),
                     "inputs": {c: {"recording": self.display_recording.get(c, 0) > time.monotonic(),
                                    "uploading": self.display_uploads.get(c, 0) > 0}
                                for c in ("A", "B")}}
@@ -146,6 +159,89 @@ class FCFSServer(ThreadingHTTPServer):
         with self.display_lock:
             self.display_uploads[client_id] = max(0, self.display_uploads.get(client_id, 0) + delta)
             self.display_version += 1
+
+    def interact(self, data):
+        with self.display_lock:
+            avatar_keys = ("cat", "dog", "rabbit", "bear", "sprout", "flower")
+            def checked_color(value):
+                if not isinstance(value, str) or (value not in ("sage", "lavender", "blue", "rose", "peach", "sand", "slate") and not re.fullmatch(r"#[0-9a-fA-F]{6}", value)):
+                    raise ValueError("請選擇有效的訊息框顏色")
+                return value
+            def checked_name(value, client):
+                if not isinstance(value, str) or len(value) > 20 or any(ord(c) < 32 for c in value):
+                    raise ValueError("名稱最多 20 個字，不能包含控制字元")
+                return value.strip() or "User " + client
+            if data.get("kind") == "profile":
+                client = data.get("client_id")
+                avatar = data.get("avatar")
+                if client not in ("A", "B") or avatar not in avatar_keys:
+                    raise ValueError("無效的使用者或頭像")
+                name = checked_name(data.get("name"), client)
+                color = checked_color(data.get("color", self.display_colors[client]))
+                self.display_names[client] = name
+                self.display_avatars[client] = avatar
+                self.display_colors[client] = color
+                self.display_version += 1
+                return {"ok": True, "names": dict(self.display_names),
+                        "avatars": dict(self.display_avatars), "colors": dict(self.display_colors)}
+            if data.get("kind") == "setup":
+                names, avatars = data.get("names"), data.get("avatars")
+                if not isinstance(names, dict) or set(names) != {"A", "B"} or not isinstance(avatars, dict) or set(avatars) != {"A", "B"}:
+                    raise ValueError("請提供 A、B 的名稱與頭像")
+                checked = {client: checked_name(names[client], client) for client in ("A", "B")}
+                if any(avatars[client] not in avatar_keys for client in ("A", "B")):
+                    raise ValueError("請選擇內建頭像")
+                colors = data.get("colors", self.display_colors)
+                if not isinstance(colors, dict) or set(colors) != {"A", "B"}:
+                    raise ValueError("請提供 A、B 的訊息框顏色")
+                checked_colors = {client: checked_color(colors[client]) for client in ("A", "B")}
+                self.display_names = checked
+                self.display_avatars = dict(avatars)
+                self.display_colors = checked_colors
+                self.display_version += 1
+                return {"ok": True, "names": dict(self.display_names),
+                        "avatars": dict(self.display_avatars), "colors": dict(self.display_colors)}
+            if data.get("kind") == "names":
+                names = data.get("names")
+                if not isinstance(names, dict) or set(names) != {"A", "B"}:
+                    raise ValueError("請提供 A、B 的名稱")
+                if any(not isinstance(value, str) or len(value) > 20 or
+                       any(ord(char) < 32 for char in value) for value in names.values()):
+                    raise ValueError("名稱最多 20 個字，不能包含控制字元")
+                self.display_names = {key: value.strip() or "User " + key
+                                      for key, value in names.items()}
+                self.display_version += 1
+                return {"ok": True, "names": dict(self.display_names)}
+            if data.get("kind") == "reaction":
+                sender, emoji = data.get("sender"), data.get("emoji")
+                if sender not in ("A", "B") or emoji not in ("👍", "❤️", "😂", "🤔", "👏"):
+                    raise ValueError("無效的回饋")
+                target = "B" if sender == "A" else "A"
+                request_id = data.get("request_id")
+                if not isinstance(request_id, str):
+                    raise ValueError("無效的字幕編號")
+                candidates = list(self.display_results) + list(self.display_subtitles.values())
+                if self.display_messages.get(request_id) != target and not any(r.get("ok") and r.get("client_id") == target and
+                           r.get("request_id") == request_id for r in candidates):
+                    raise ValueError("對方的字幕已無法回應，請重新整理後再試")
+                selected = data.get("selected", True)
+                if not isinstance(selected, bool):
+                    raise ValueError("無效的回饋狀態")
+                existing = next((event for event in self.display_reactions
+                                 if event["request_id"] == request_id and
+                                 event["sender"] == sender and event["emoji"] == emoji), None)
+                if existing or not selected:
+                    if existing and not selected:
+                        self.display_reactions.remove(existing)
+                        self.display_version += 1
+                    return {"ok": True, "reactions": list(self.display_reactions)}
+                event = {"id": uuid.uuid4().hex, "sender": sender, "target": target,
+                         "emoji": emoji, "request_id": request_id,
+                         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                self.display_reactions.append(event)
+                self.display_version += 1
+                return {"ok": True, "reaction": event, "reactions": list(self.display_reactions)}
+            raise ValueError("無效的互動操作")
 
     def work(self):
         while True:
@@ -251,12 +347,13 @@ class Handler(BaseHTTPRequestHandler):
             logging.warning("Client disconnected while replying")
 
     def do_GET(self):
-        if self.path in ("/", "/display", "/display/", "/audiowave.gif"):
+        if self.path in ("/", "/display", "/display/", "/audiowave.gif", "/huh-mascot.png"):
             is_wave = self.path == "/audiowave.gif"
-            body = self.server.display_wave if is_wave else self.server.display_html
+            is_mascot = self.path == "/huh-mascot.png"
+            body = self.server.display_mascot if is_mascot else self.server.display_wave if is_wave else self.server.display_html
             try:
                 self.send_response(200)
-                self.send_header("Content-Type", "image/gif" if is_wave else "text/html; charset=utf-8")
+                self.send_header("Content-Type", "image/png" if is_mascot else "image/gif" if is_wave else "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Connection", "close")
@@ -274,6 +371,20 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"ok": False, "error": "Use POST /transcribe"})
 
     def do_POST(self):
+        if self.path == "/api/interaction":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get("Transfer-Encoding") or not 0 < length <= 2048:
+                    raise ValueError("無效的資料大小")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError("無效的資料格式")
+                result = self.server.interact(data)
+            except (ValueError, OSError) as exc:
+                self.reply(400, {"ok": False, "error": str(exc) or "無效的資料"})
+                return
+            self.reply(200, result)
+            return
         if self.path == "/api/client-state":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
