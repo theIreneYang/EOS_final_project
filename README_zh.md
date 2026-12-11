@@ -30,32 +30,55 @@ User A / User B 各固定占一半，可選左右或上下，使用圓角卡片�
 - A / B 可在對方任何已顯示的歷史字幕上，選擇 👍、❤️、😂、🤔、👏；同一則可選多種表情，再次點選取消。回饋只顯示表情，不附姓名。
 - 名稱、頭像與 Emoji 透過 /api/interaction 及 /api/state 在同一伺服器的頁面間同步，保留於本次伺服器工作階段，重啟會重設。歷史字幕離開最近 30 筆請求後，已開啟頁面內仍可對該字幕回應。
 
-本機預覽：在專案目錄執行 `node preview.cjs`，開啟 http://127.0.0.1:8765/display。字幕與收音為模擬資料，名稱與 Emoji 可實際操作，重新整理載入最新 HTML。
+### 組員先看介面：在自己的電腦啟動預覽
 
-將 ZIP 內檔案解壓縮到 C:\桌面!!\EOS\EOS_final project。
+請依 [README 首頁的完整預覽步驟](README.md)，安裝 Node.js、下載並解壓縮專案，在包含 `preview.cjs` 的資料夾執行：
+
+```powershell
+node preview.cjs
+```
+
+保持 PowerShell 視窗開啟，看到預覽啟動訊息後，在同一台電腦點選 [開啟本機字幕預覽](http://127.0.0.1:8765/display)。字幕與收音為模擬資料，名稱與 Emoji 可實際操作，重新整理載入最新 HTML。每位組員都要先啟動自己的預覽；直接點連結不會自動啟動程式。
+
+### 連線到 Pi Server：查看真實辨識字幕
+
+`192.168.222.222` 僅為先前測試環境的私人 IP，不是公開展示網址。組員需與 Pi Server 連到同一個區域網路（例如同一台 Windows 熱點），並確認 Server 已啟動；不同網路的組員請先使用上方的本機預覽。
+
+下載並解壓縮專案或部署 ZIP 至自己選定的資料夾。
 新版需一起部署 server_fcfs_display.py、subtitles.html、audiowave.gif、huh-mascot.png，也可使用新版 Huh_Subtitle_Display.zip。原 EOS_Subtitle_Display.zip 保留為舊版備份。
 
-Windows PowerShell:
+由 Server 管理者部署，在專案資料夾的 Windows PowerShell 輸入 Pi 目前的 IP 與 SSH 使用者名稱：
 ```powershell
-Set-Location 'C:\桌面!!\EOS\EOS_final project'
-scp .\server_fcfs_display.py .\subtitles.html .\audiowave.gif .\huh-mascot.png thelreneyang@192.168.222.222:~/EOS_Final_Project/
+$serverIp = Read-Host 'Pi Server 目前的 IPv4 位址'
+$piUser = Read-Host 'Pi 的 SSH 使用者名稱'
+scp .\server_fcfs_display.py .\subtitles.html .\audiowave.gif .\huh-mascot.png "${piUser}@${serverIp}:~/EOS_Final_Project/"
 ```
 Pi 原 Server 終端機 Ctrl+C 後:
 ```bash
 cd ~/EOS_Final_Project
-.venv/bin/python server_fcfs_display.py
+.venv/bin/python server_fcfs_display.py --host 0.0.0.0
 ```
-Windows 瀏覽器開 http://192.168.222.222:8000/display，已開啟的頁面重新整理。可切換排列、投放模式、全螢幕。
+在 Pi 終端機執行 `hostname -I`，找出與組員電腦同一區域網路的 IPv4 位址。若列出多個位址，請由 Server 管理者確認所用網路介面的位址，再將完整網址分享給組員：
+
+```text
+http://<Pi Server 的實際 IPv4 位址>:8000/display
+```
+
+請將 `<Pi Server 的實際 IPv4 位址>`（包含角括號）替換成查到的位址。例如，若 Pi 當下的 IP 是 `192.168.137.20`，網址就是 `http://192.168.137.20:8000/display`。此例子也不是固定網址。`0.0.0.0` 是 Server 的監聽設定，不能當成組員瀏覽器的目的位址。
+
+若無法開啟，依序確認：Server 終端機已顯示 READY、電腦與 Pi 在同一區域網路、IP 未因重新連線而改變，且網路或防火牆允許連入 TCP 8000。Windows 可執行 `Test-NetConnection -ComputerName $serverIp -Port 8000` 檢查連線（先將 `$serverIp` 設為實際位址）。已開啟的頁面重新整理後，可切換排列、投放模式與全螢幕。
 
 沿用現有 client_fcfs.py，不需更新，不需安裝新套件。請確保 --client-id 為大寫 A / B，其他 ID 不會出現在這兩個固定區域。
 
+執行下方測試前，請在同一個 PowerShell 將 `$serverIp` 設為 Server 的實際位址。`Client_B.wav` 範例音檔位於完整儲存庫中；也可替換成自己的單聲道、16-bit PCM WAV 檔案。
+
 A:
 ```powershell
-py -3 .\client_fcfs.py 'C:\Users\irene\Downloads\UncleRoger.wav' --client-id A
+py -3 .\client_fcfs.py .\Client_B.wav --client-id A --server "http://${serverIp}:8000"
 ```
 B:
 ```powershell
-py -3 .\client_fcfs.py .\Client_B.wav --client-id B
+py -3 .\client_fcfs.py .\Client_B.wav --client-id B --server "http://${serverIp}:8000"
 ```
 
 ## 沒有麥克風時，預覽收音動畫

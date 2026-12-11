@@ -12,13 +12,30 @@
 
 ## 快速查看介面
 
-安裝 Node.js，下載或 clone 此儲存庫後，在專案目錄執行：
+**組員在自己的電腦預覽，請使用這個方式。** `192.168.222.222` 是先前測試網路中的 Pi 位址，無法當成所有人都能使用的公開網址。GitHub 目前提供原始碼下載，沒有架設線上展示網站。
+
+1. 安裝 Node.js 後重新開啟 PowerShell，執行 `node --version`，應顯示版本號。
+2. 下載此儲存庫的 ZIP 並解壓縮，或使用 Git clone。進入同時包含 `preview.cjs`、`subtitles.html`、`audiowave.gif` 與 `huh-mascot.png` 的資料夾，從該資料夾開啟 PowerShell。
+3. 執行下列指令，保持這個 PowerShell 視窗開啟：
 
 ```sh
 node preview.cjs
 ```
 
-瀏覽器開啟 <http://127.0.0.1:8765/display>。此模式使用模擬字幕與收音狀態，可操作個人設定與 Emoji；不執行實際錄音或辨識。按 Ctrl+C 結束。
+4. 看到 `Huh? preview: http://127.0.0.1:8765/display` 後，在**執行指令的同一台電腦**用瀏覽器點選 [開啟本機字幕預覽](http://127.0.0.1:8765/display)。
+
+`127.0.0.1` 代表目前這台電腦，每位組員都需先啟動自己的預覽。此模式使用模擬字幕與收音狀態，可操作個人設定與 Emoji；不執行實際錄音或辨識。按 Ctrl+C 結束。
+
+若顯示找不到 `node`，請安裝 Node.js 後重開 PowerShell；若找不到 `preview.cjs`，請確認目前所在資料夾。若顯示 `EADDRINUSE`，表示 8765 連接埠已被占用，可在 PowerShell 改用：
+
+```powershell
+$env:EOS_PREVIEW_PORT = '8766'
+node preview.cjs
+```
+
+接著改開 [8766 連接埠的本機預覽](http://127.0.0.1:8766/display)。
+
+需要查看真實辨識字幕時，請依[完整中文說明](README_zh.md)中的「連線到 Pi Server」步驟，與 Server 連上同一區域網路，並使用 Server 當下的實際 IP。
 
 ## 操作與部署
 
